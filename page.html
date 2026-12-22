@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bomb Party</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;800&display=swap" rel="stylesheet">
+<style>
+:root{--nuit:#2b2147;--craie:#fff6e0;--bombe:#17141f;--meche:#ffc83d;--rouge:#f2544b}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--nuit);color:var(--craie);font-family:"Bricolage Grotesque",system-ui,sans-serif;text-align:center;padding:16px}
+[hidden]{display:none!important}
+input,button{font:inherit;padding:10px 14px;border-radius:8px;border:2px solid var(--bombe)}
+button{background:var(--meche);color:var(--bombe);font-weight:800;cursor:pointer}
+#accueil{max-width:320px;margin:15vh auto;display:grid;gap:10px}
+#table{position:relative;width:min(92vw,66vh,600px);aspect-ratio:1;margin:auto}
+#bombe{position:absolute;inset:34%;border-radius:50%;background:var(--bombe);display:grid;place-content:center;font-size:clamp(1.6rem,7vw,3rem);font-weight:800}
+#bombe::before{content:"";position:absolute;left:46%;top:-16%;width:8%;height:18%;background:var(--meche);border-radius:4px}
+#bombe.urgent{background:var(--rouge);animation:pouls .5s infinite alternate}
+@keyframes pouls{to{transform:scale(1.07)}}
+@media (prefers-reduced-motion:reduce){#bombe.urgent{animation:none}}
+.joueur{position:absolute;transform:translate(-50%,-50%);width:28%;overflow-wrap:anywhere}
+.joueur.actif b{background:var(--meche);color:var(--bombe);padding:2px 8px;border-radius:6px}
+.joueur.mort{opacity:.35}
+.vies{color:var(--rouge)}
+.saisie{min-height:1.4em;font-weight:800;text-transform:uppercase}
+#temps{width:min(92vw,500px);height:10px;accent-color:var(--meche)}
+</style>
+
+<form id="accueil">
+  <h1>Bomb Party</h1>
+  <input id="pseudo" placeholder="Ton pseudo" maxlength="20" required>
+  <input id="code" placeholder="Code du salon (vide : nouveau)" maxlength="4">
+  <button>Entrer</button>
+</form>
+<main id="jeu" hidden>
+  <p>Salon <b id="salon"></b></p>
+  <div id="table"><div id="bombe"></div><div id="joueurs"></div></div>
+  <progress id="temps" max="1" value="0" aria-label="Temps restant"></progress>
+  <p><input id="mot" placeholder="Ton mot, puis Entrée" autocomplete="off" maxlength="40">
+  <button id="demarrer">Démarrer la partie</button></p>
+</main>
+<p id="info" role="status"></p>
+
+<script>
+const $ = id => document.getElementById(id);
+const raisons = {inconnu: "Mot inconnu", deja_utilise: "Mot déjà utilisé",
+  sans_syllabe: "La syllabe manque", pas_ton_tour: "Ce n’est pas ton tour"};
+let ws, moi, etat, fin = 0, cases = {};
+const envoyer = m => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
+
+$("accueil").onsubmit = e => {
+  e.preventDefault();
+  moi = $("pseudo").value.trim();
+  const q = new URLSearchParams({pseudo: moi, code: $("code").value});
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  ws?.close();
+  const s = ws = new WebSocket(`${proto}://${location.host}/ws?${q}`);
+  $("info").textContent = "";
+  s.onclose = () => {
+    if (s !== ws) return;
+    $("jeu").hidden = true; $("accueil").hidden = false;
+    etat = null; fin = 0;
+  };
+  s.onmessage = ev => {
+    const m = JSON.parse(ev.data);
+    if (m.type === "erreur") $("info").textContent = m.message;
+    else if (m.type === "refus") $("info").textContent = raisons[m.raison];
+    else if (m.type === "saisie") { if (cases[m.joueur]) cases[m.joueur].textContent = m.texte; }
+    else afficher(m);
+  };
+};
+
+function afficher(m) {
+  const nouveauTour = !etat || etat.joueur_actuel !== m.joueur_actuel || etat.syllabe !== m.syllabe;
+  etat = m;
+  fin = m.en_cours ? performance.now() + m.restant * 1000 : 0;
+  $("accueil").hidden = true; $("jeu").hidden = false;
+  $("salon").textContent = m.code;
+  $("bombe").textContent = m.syllabe || "";
+  $("info").textContent = m.gagnant ? `${m.gagnant} gagne la partie` : "";
+  $("demarrer").hidden = m.en_cours;
+
+  const noms = Object.keys(m.vies);
+  cases = {};
+  $("joueurs").replaceChildren(...noms.map((nom, i) => {
+    const angle = 2 * Math.PI * i / noms.length + Math.PI / 2;
+    const d = document.createElement("div");
+    d.className = "joueur" + (nom === m.joueur_actuel ? " actif" : "") +
+      (m.en_cours && !m.vies[nom] ? " mort" : "");
+    d.style.left = 50 + 38 * Math.cos(angle) + "%";
+    d.style.top = 50 + 40 * Math.sin(angle) + "%";
+    const [n, v, t] = ["b", "div", "div"].map(x => document.createElement(x));
+    n.textContent = nom;
+    v.className = "vies"; v.textContent = "♥".repeat(m.vies[nom]);
+    t.className = "saisie";
+    cases[nom] = t;
+    d.append(n, v, t);
+    return d;
+  }));
+
+  const monTour = m.joueur_actuel === moi;
+  $("mot").disabled = !monTour;
+  if (nouveauTour) $("mot").value = "";
+  if (cases[moi]) cases[moi].textContent = $("mot").value;
+  if (monTour) $("mot").focus();
+}
+
+$("mot").oninput = e => envoyer({type: "saisie", texte: e.target.value});
+$("mot").onkeydown = e => {
+  if (e.key === "Enter") { $("info").textContent = ""; envoyer({type: "mot", mot: e.target.value}); }
+};
+$("demarrer").onclick = () => envoyer({type: "demarrer"});
+
+setInterval(() => {
+  const reste = Math.max(0, (fin - performance.now()) / 1000);
+  $("temps").value = etat?.en_cours ? reste / etat.secondes : 0;
+  $("bombe").classList.toggle("urgent", !!etat?.en_cours && reste < 3);
+}, 100);
+</script>
+</html>
