@@ -13,6 +13,25 @@ app = FastAPI()
 dictionnaire = Dictionnaire.depuis_fichier("dictionnaire_normalise.txt")
 salons = {}  # code -> Salon
 
+# difficulté -> (min, max) de mots contenant la syllabe
+DIFFICULTES = {"facile": (500, None), "normal": (50, None), "difficile": (1, 50)}
+
+
+def borner(valeur, mini, maxi, defaut):
+    try:
+        return min(max(int(valeur), mini), maxi)
+    except (TypeError, ValueError, OverflowError):
+        return defaut
+
+
+def regler(partie, message):
+    if partie.en_cours:
+        return
+    partie.secondes = borner(message.get("secondes"), 3, 60, 10)
+    partie.vies_initiales = borner(message.get("vies"), 1, 10, 3)
+    partie.min_mots, partie.max_mots = DIFFICULTES.get(
+        str(message.get("difficulte")), DIFFICULTES["normal"])
+
 
 class Salon:
     def __init__(self, code):
@@ -74,6 +93,7 @@ async def jeu(ws: WebSocket, pseudo: str, code: str = ""):
         while True:
             message = await ws.receive_json()
             if message.get("type") == "demarrer":
+                regler(salon.partie, message)
                 if salon.partie.demarrer():
                     salon.relancer_minuteur()
                     await salon.diffuser()

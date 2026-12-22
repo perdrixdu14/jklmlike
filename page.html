@@ -9,7 +9,8 @@
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;background:var(--nuit);color:var(--craie);font-family:"Bricolage Grotesque",system-ui,sans-serif;text-align:center;padding:16px}
 [hidden]{display:none!important}
-input,button{font:inherit;padding:10px 14px;border-radius:8px;border:2px solid var(--bombe)}
+input[type=number]{width:5em}
+input,button,select{font:inherit;padding:10px 14px;border-radius:8px;border:2px solid var(--bombe)}
 button{background:var(--meche);color:var(--bombe);font-weight:800;cursor:pointer}
 #accueil{max-width:320px;margin:15vh auto;display:grid;gap:10px}
 #table{position:relative;width:min(92vw,66vh,600px);aspect-ratio:1;margin:auto}
@@ -37,7 +38,17 @@ button{background:var(--meche);color:var(--bombe);font-weight:800;cursor:pointer
   <div id="table"><div id="bombe"></div><div id="joueurs"></div></div>
   <progress id="temps" max="1" value="0" aria-label="Temps restant"></progress>
   <p><input id="mot" placeholder="Ton mot, puis Entrée" autocomplete="off" maxlength="40">
-  <button id="demarrer">Démarrer la partie</button></p>
+</p>
+  <p id="reglages">
+    <label>Temps (s) <input id="secondes" type="number" min="3" max="60" value="10"></label>
+    <label>Vies <input id="vies" type="number" min="1" max="10" value="3"></label>
+    <label>Syllabes <select id="difficulte">
+      <option value="facile">Faciles</option>
+      <option value="normal" selected>Normales</option>
+      <option value="difficile">Difficiles</option>
+    </select></label>
+    <button id="demarrer">Démarrer la partie</button>
+  </p>
 </main>
 <p id="info" role="status"></p>
 
@@ -78,7 +89,7 @@ function afficher(m) {
   $("salon").textContent = m.code;
   $("bombe").textContent = m.syllabe || "";
   $("info").textContent = m.gagnant ? `${m.gagnant} gagne la partie` : "";
-  $("demarrer").hidden = m.en_cours;
+  $("reglages").hidden = m.en_cours;
 
   const noms = Object.keys(m.vies);
   cases = {};
@@ -107,9 +118,14 @@ function afficher(m) {
 
 $("mot").oninput = e => envoyer({type: "saisie", texte: e.target.value});
 $("mot").onkeydown = e => {
-  if (e.key === "Enter") { $("info").textContent = ""; envoyer({type: "mot", mot: e.target.value}); }
+  if (e.key === "Enter") { $("info").textContent = ""; envoyer({type: "mot", mot: e.target.value});
+    e.target.value = "";
+    if (cases[moi]) cases[moi].textContent = "";
+    envoyer({type: "saisie", texte: ""});
+  }
 };
-$("demarrer").onclick = () => envoyer({type: "demarrer"});
+$("demarrer").onclick = () => envoyer({type: "demarrer", secondes: +$("secondes").value,
+  vies: +$("vies").value, difficulte: $("difficulte").value});
 
 setInterval(() => {
   const reste = Math.max(0, (fin - performance.now()) / 1000);
